@@ -78,6 +78,7 @@ void state_update_task_func(void *params) {
     esp_adc_cal_value_t val_type =
         esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_11, ADC_WIDTH_BIT_12, 1100, &adc_chars);
 
+    TickType_t last_wake_time = xTaskGetTickCount();
     while (true) {
         // Take probes settings mutex
         TAKE_MUTEX(probes_settings_mutex)
@@ -93,8 +94,7 @@ void state_update_task_func(void *params) {
         // Release probes settings mutex
         RELEASE_MUTEX(probes_settings_mutex)
 
-        // Let other tasks do their thing
-        yield();
+        vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(10));
     }
 }
 
@@ -118,8 +118,9 @@ void bed_update_task_func(void *params) {
             // If the bed is idling don't update it for a while
             vTaskDelay(pdMS_TO_TICKS(BED_IDLE_UPDATE_INTERVAL));
         } else {
-            // Let other tasks do their thing
-            yield();
+            // Block so the serial tasks on this core can run. yield() only
+            // reschedules tasks of the same priority, and this task is above them.
+            vTaskDelay(pdMS_TO_TICKS(BED_RUNNING_POLL_INTERVAL));
         }
     }
 }
@@ -209,10 +210,6 @@ void setup() {
     pinMode(PIN_LID_STATUS_FRONT, INPUT);
     pinMode(PIN_LID_STATUS_BACK, INPUT);
     pinMode(PIN_FLAME_SENSOR, INPUT_PULLUP);
-    pinMode(RELAY_PIN_INTERLOCK, OUTPUT);
-    pinMode(RELAY_PIN_ALARM, OUTPUT);
-    pinMode(RELAY_PIN_LIGHTS, OUTPUT);
-    pinMode(RELAY_PIN_ACCESSORY, OUTPUT);
     pinMode(PIN_COOLING_THERMISTOR_IN, INPUT);
     pinMode(PIN_COOLING_FLOW_IN, INPUT_PULLUP);
     pinMode(PIN_COOLING_THERMISTOR_OUT, INPUT);

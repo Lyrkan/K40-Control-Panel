@@ -7,13 +7,7 @@
 #include "macros.h"
 #include "mutex.h"
 #include "queues.h"
-
-#if HAS_DISPLAY
-#include "UI/screens/controls.h"
-#include "UI/screens/status.h"
-#else
-#include "Headless/headless_serial.h"
-#endif
+#include "status_broker.h"
 
 GrblReport::GrblReport() {
     state = GRBL_STATE_UNKNOWN;
@@ -135,12 +129,7 @@ void grbl_update_last_report(const GrblReport *report) {
     grbl_last_report.update(report);
     RELEASE_MUTEX(grbl_last_report_mutex)
 
-#if HAS_DISPLAY
-    ui_status_notify_update(STATUS_UPDATE_GRBL_REPORT);
-    ui_controls_notify_update(CONTROLS_UPDATE_GRBL_REPORT);
-#else
-    headless_notify_update(HEADLESS_UPDATE_GRBL_REPORT);
-#endif
+    status_notify(STATUS_NOTIFY_GRBL_REPORT | STATUS_NOTIFY_GRBL_CONTROLS);
 }
 
 void grbl_update_last_alarm(GrblAlarm alarm) {
@@ -148,9 +137,5 @@ void grbl_update_last_alarm(GrblAlarm alarm) {
     grbl_last_report.alarm = alarm;
     RELEASE_MUTEX(grbl_last_report_mutex)
 
-#if HAS_DISPLAY
-    ui_status_notify_update(STATUS_UPDATE_GRBL_REPORT);
-#else
-    headless_notify_update(HEADLESS_UPDATE_GRBL_REPORT);
-#endif
+    status_notify(STATUS_NOTIFY_GRBL_REPORT);
 }

@@ -11,4 +11,10 @@
 #define DISPLAY_DRIVER DISPLAY_DRIVER_ST7796
 #endif
 
+#if HAS_DISPLAY
+#include "LGFX/LGFX.h"
+
+void settings_load_touchscreen_calibration_data(LGFX *tft);
+#endif
+
 #endif

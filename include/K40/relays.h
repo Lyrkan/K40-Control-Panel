@@ -2,25 +2,25 @@
 #define K40_RELAYS_H
 
 typedef enum {
+    RELAY_ID_INTERLOCK,
+    RELAY_ID_ALARM,
+    RELAY_ID_LIGHTS,
+    RELAY_ID_ACCESSORY,
+} RelayId;
+
+typedef enum {
     RELAY_STATE_ENABLED,
     RELAY_STATE_DISABLED
 } RelayState;
 
-typedef enum {
-    RELAY_PIN_INTERLOCK = 12,
-    RELAY_PIN_ALARM = 4,
-    RELAY_PIN_LIGHTS = 13,
-    RELAY_PIN_ACCESSORY = 26
-} RelayPin;
-
 typedef struct {
-    RelayPin pin;
+    RelayId id;
     RelayState state;
 } RelaysCommand;
 
 void relays_init();
-bool relays_is_active(RelayPin pin);
-bool relays_is_disabled(RelayPin pin);
+bool relays_is_active(RelayId id);
+bool relays_is_disabled(RelayId id);
 void relays_update();
 
 #endif

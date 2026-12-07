@@ -178,7 +178,7 @@ void headless_process_line(char *line) {
         // Handle interlock relay
         if (relays.containsKey("interlock")) {
             RelaysCommand command = {
-                .pin = RELAY_PIN_INTERLOCK,
+                .id = RELAY_ID_INTERLOCK,
                 .state = relays["interlock"].as<bool>() ? RELAY_STATE_ENABLED : RELAY_STATE_DISABLED,
             };
             xQueueSendToBack(relays_command_queue, &command, pdMS_TO_TICKS(100));
@@ -194,7 +194,7 @@ void headless_process_line(char *line) {
         // Handle lights
         if (relays.containsKey("lights")) {
             RelaysCommand command = {
-                .pin = RELAY_PIN_LIGHTS,
+                .id = RELAY_ID_LIGHTS,
                 .state = relays["lights"].as<bool>() ? RELAY_STATE_ENABLED : RELAY_STATE_DISABLED,
             };
             xQueueSendToBack(relays_command_queue, &command, pdMS_TO_TICKS(100));
@@ -203,7 +203,7 @@ void headless_process_line(char *line) {
         // Handle accessory
         if (relays.containsKey("accessory")) {
             RelaysCommand command = {
-                .pin = RELAY_PIN_ACCESSORY,
+                .id = RELAY_ID_ACCESSORY,
                 .state = relays["accessory"].as<bool>() ? RELAY_STATE_ENABLED : RELAY_STATE_DISABLED,
             };
             xQueueSendToBack(relays_command_queue, &command, pdMS_TO_TICKS(100));

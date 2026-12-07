@@ -8,12 +8,7 @@
 #include "macros.h"
 #include "mutex.h"
 #include "queues.h"
-
-#if HAS_DISPLAY
-#include "UI/screens/status.h"
-#else
-#include "Headless/headless_serial.h"
-#endif
+#include "status_broker.h"
 
 bool flame_sensor_triggered;
 
@@ -28,13 +23,7 @@ void flame_sensor_update_status() {
 
         // Change alert state
         alerts_toggle_alert(ALERT_TYPE_FLAME_SENSOR, flame_sensor_triggered);
-
-#if HAS_DISPLAY
-        // Notify UI of new value
-        ui_status_notify_update(STATUS_UPDATE_PROBE_FLAME_SENSOR);
-#else
-        headless_notify_update(HEADLESS_UPDATE_STATUS);
-#endif
+        status_notify(STATUS_NOTIFY_FLAME_SENSOR);
     }
     RELEASE_MUTEX(flame_sensor_current_status_mutex);
 }

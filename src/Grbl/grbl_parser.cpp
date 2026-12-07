@@ -5,12 +5,7 @@
 #include "Grbl/grbl_report.h"
 #include "Grbl/grbl_serial.h"
 #include "Grbl/grbl_state.h"
-
-#if HAS_DISPLAY
-#include "UI/overlay.h"
-#else
-#include "Headless/headless_serial.h"
-#endif
+#include "status_broker.h"
 
 static bool grbl_remove_prefix_suffix(char **input, const char *prefix, const char *suffix = NULL) {
     size_t input_length = strnlen(*input, GRBL_MAX_LINE_LENGTH);
@@ -52,9 +47,7 @@ static void grbl_process_error(const char *error_code) {
 
     log_e("Error message received (code: %d): %s", error_code_i, error_description);
 
-#if HAS_DISPLAY
-    ui_overlay_add_flash_message(FLASH_LEVEL_DANGER, error_description);
-#endif
+    status_notify_flash(STATUS_FLASH_DANGER, error_description);
 
     grbl_ack_rx_result(true);
 }
@@ -65,9 +58,7 @@ static void grbl_process_alarm(const char *alarm_code) {
 
     log_e("Alarm triggered (code: %d): %s", alarm_code_i, alarm_description);
 
-#if HAS_DISPLAY
-    ui_overlay_add_flash_message(FLASH_LEVEL_DANGER, alarm_description);
-#endif
+    status_notify_flash(STATUS_FLASH_DANGER, alarm_description);
 
     grbl_update_last_alarm((GrblAlarm)alarm_code_i);
     // FluidNC still sends "ok" after a failed homing cycle. That ok belongs to
@@ -262,9 +253,7 @@ static void grbl_process_report(char *report_body) {
 static void grbl_process_feedback(const char *feedback_body) { log_d("Feedback body: %s", feedback_body); }
 
 static void grbl_process_welcome(const char *welcome_line) {
-#if HAS_DISPLAY
-    ui_overlay_add_flash_message(FLASH_LEVEL_INFO, welcome_line);
-#endif
+    status_notify_flash(STATUS_FLASH_INFO, welcome_line);
 
     log_d("Welcome message: %s", welcome_line);
     grbl_ack_rx_stream_reset();
@@ -280,9 +269,7 @@ void grbl_process_line(char *line) {
 
     log_d("Received Grbl data: %s", line);
 
-#if !(HAS_DISPLAY)
-    headless_send_grbl_message(line);
-#endif
+    status_forward_grbl_line(line);
 
     if (strcmp(line, "ok") == 0) {
         // ACK

@@ -11,14 +11,9 @@
 #include <SPIFFS.h>
 
 #include "Grbl/grbl_report.h"
-#include "Grbl/grbl_state.h"
-#include "K40/alerts.h"
-#include "K40/cooling.h"
-#include "K40/flame_sensor.h"
-#include "K40/lids.h"
-#include "K40/relays.h"
 #include "cpu_monitor.h"
 #include "esp.h"
+#include "machine_status.h"
 #include "macros.h"
 #include "mutex.h"
 #include "queues.h"
@@ -102,21 +97,9 @@ static void handleApiSensorsRequest(AsyncWebServerRequest *request) {
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &state = response->getRoot();
 
-    TAKE_MUTEX(cooling_current_status_mutex)
-    state["sensors"]["cooling"]["flow"]["input"] = cooling_values.input_flow;
-    state["sensors"]["cooling"]["flow"]["output"] = cooling_values.output_flow;
-    state["sensors"]["cooling"]["temp"]["input"] = cooling_values.input_temperature;
-    state["sensors"]["cooling"]["temp"]["output"] = cooling_values.output_temperature;
-    RELEASE_MUTEX(cooling_current_status_mutex)
-
-    TAKE_MUTEX(lids_current_status_mutex)
-    state["sensors"]["lids"]["front"] = lids_states.front_opened ? "opened" : "closed";
-    state["sensors"]["lids"]["back"] = lids_states.back_opened ? "opened" : "closed";
-    RELEASE_MUTEX(lids_current_status_mutex)
-
-    TAKE_MUTEX(flame_sensor_current_status_mutex)
-    state["sensors"]["flame_sensor"]["triggered"] = flame_sensor_triggered;
-    RELEASE_MUTEX(flame_sensor_current_status_mutex)
+    MachineStatus status;
+    machine_status_read(&status);
+    machine_status_write_http_sensors(state, status);
 
     // Serialize JSON data and send it to the client
     response->setLength();
@@ -127,11 +110,9 @@ static void handleApiAlertsRequest(AsyncWebServerRequest *request) {
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &state = response->getRoot();
 
-    // Retrieve alerts
-    uint8_t alerts_status = alerts_get_current_alerts();
-    state["alerts"]["cooling"] = (alerts_status & ALERT_TYPE_COOLING) != 0;
-    state["alerts"]["lids"] = (alerts_status & ALERT_TYPE_LIDS) != 0;
-    state["alerts"]["flame_sensor"] = (alerts_status & ALERT_TYPE_FLAME_SENSOR) != 0;
+    MachineStatus status;
+    machine_status_read(&status);
+    machine_status_write_http_alerts(state, status);
 
     // Serialize JSON data and send it to the client
     response->setLength();
@@ -142,11 +123,9 @@ static void handleApiRelaysRequest(AsyncWebServerRequest *request) {
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &state = response->getRoot();
 
-    // Retrieve relays state
-    state["relays"]["interlock"] = relays_is_active(RELAY_PIN_INTERLOCK);
-    state["relays"]["alarm"] = relays_is_active(RELAY_PIN_ALARM);
-    state["relays"]["lights"] = relays_is_active(RELAY_PIN_LIGHTS);
-    state["relays"]["accessory"] = relays_is_active(RELAY_PIN_ACCESSORY);
+    MachineStatus status;
+    machine_status_read(&status);
+    machine_status_write_http_relays(state, status);
 
     // Serialize JSON data and send it to the client
     response->setLength();
@@ -157,62 +136,9 @@ static void handleGrblStatusRequest(AsyncWebServerRequest *request) {
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &state = response->getRoot();
 
-    TAKE_MUTEX(grbl_last_report_mutex)
-
-    state["state"] = grbl_last_report.state;
-
-    if (grbl_last_report.w_pos.is_set) {
-        state["w_pos"]["x"] = grbl_last_report.w_pos.x;
-        state["w_pos"]["y"] = grbl_last_report.w_pos.y;
-        state["w_pos"]["z"] = grbl_last_report.w_pos.z;
-    } else {
-        state["w_pos"] = nullptr;
-    }
-
-    if (grbl_last_report.m_pos.is_set) {
-        state["m_pos"]["x"] = grbl_last_report.m_pos.x;
-        state["m_pos"]["y"] = grbl_last_report.m_pos.y;
-        state["m_pos"]["z"] = grbl_last_report.m_pos.z;
-    } else {
-        state["m_pos"] = nullptr;
-    }
-
-    if (grbl_last_report.wco.is_set) {
-        state["wco"]["x"] = grbl_last_report.wco.x;
-        state["wco"]["y"] = grbl_last_report.wco.y;
-        state["wco"]["z"] = grbl_last_report.wco.z;
-    } else {
-        state["wco"] = nullptr;
-    }
-
-    if (grbl_last_report.buffer_state.is_set) {
-        state["buffer"]["planned_buffer_available_blocks"] =
-            grbl_last_report.buffer_state.planned_buffer_available_blocks;
-        state["buffer"]["rx_buffer_available_bytes"] = grbl_last_report.buffer_state.rx_buffer_available_bytes;
-    } else {
-        state["buffer"] = nullptr;
-    }
-
-    if (grbl_last_report.feed_state.is_set) {
-        state["feed"]["rate"] = grbl_last_report.feed_state.rate;
-        state["feed"]["spindle_speed"] = grbl_last_report.feed_state.spindle_speed;
-    } else {
-        state["feed"] = nullptr;
-    }
-
-    state["line_number"] = grbl_last_report.line_number;
-
-    int active_pins = grbl_last_report.active_pins;
-    RELEASE_MUTEX(grbl_last_report_mutex)
-
-    state["active_pins"]["x"] = (active_pins & GRBL_PIN_FLAG_X) != 0;
-    state["active_pins"]["y"] = (active_pins & GRBL_PIN_FLAG_Y) != 0;
-    state["active_pins"]["z"] = (active_pins & GRBL_PIN_FLAG_Z) != 0;
-    state["active_pins"]["p"] = (active_pins & GRBL_PIN_FLAG_P) != 0;
-    state["active_pins"]["d"] = (active_pins & GRBL_PIN_FLAG_D) != 0;
-    state["active_pins"]["h"] = (active_pins & GRBL_PIN_FLAG_H) != 0;
-    state["active_pins"]["r"] = (active_pins & GRBL_PIN_FLAG_R) != 0;
-    state["active_pins"]["s"] = (active_pins & GRBL_PIN_FLAG_S) != 0;
+    GrblReport report;
+    grbl_report_read(&report);
+    grbl_report_write_http(state, report);
 
     // Serialize JSON data and send it to the client
     response->setLength();

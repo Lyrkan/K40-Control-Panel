@@ -7,19 +7,9 @@
 #include "esp_vfs_dev.h"
 #include "driver/uart.h"
 
-#include "Grbl/grbl_report.h"
-#include "Grbl/grbl_serial.h"
-#include "K40/alerts.h"
-#include "K40/cooling.h"
-#include "K40/flame_sensor.h"
-#include "K40/lids.h"
-#include "K40/relays.h"
 #include "Headless/headless_parser.h"
 #include "Headless/headless_serial.h"
-#include "macros.h"
-#include "mutex.h"
-#include "queues.h"
-#include "settings.h"
+#include "machine_status.h"
 #include "tasks.h"
 
 static SemaphoreHandle_t headless_serial_status_mutex = xSemaphoreCreateMutex();
@@ -258,42 +248,9 @@ void headless_send_status_update() {
     doc["t"] = HEADLESS_MESSAGE_TYPE_STATUS;
     JsonObject payload = doc.createNestedObject("p");
 
-    // Retrieve sensors data
-    TAKE_MUTEX(cooling_current_status_mutex)
-    payload["sensors"]["cooling"]["flow"]["in"] = cooling_values.input_flow;
-    payload["sensors"]["cooling"]["flow"]["out"] = cooling_values.output_flow;
-    payload["sensors"]["cooling"]["temp"]["in"] = cooling_values.input_temperature;
-    payload["sensors"]["cooling"]["temp"]["out"] = cooling_values.output_temperature;
-    RELEASE_MUTEX(cooling_current_status_mutex)
-
-    TAKE_MUTEX(lids_current_status_mutex)
-    payload["sensors"]["lids"]["front"] = lids_states.front_opened ? "opened" : "closed";
-    payload["sensors"]["lids"]["back"] = lids_states.back_opened ? "opened" : "closed";
-    RELEASE_MUTEX(lids_current_status_mutex)
-
-    TAKE_MUTEX(flame_sensor_current_status_mutex)
-    payload["sensors"]["flame_sensor"] = flame_sensor_triggered ? "triggered" : "ok";
-    RELEASE_MUTEX(flame_sensor_current_status_mutex)
-
-    // Retrieve alerts
-    uint8_t alerts_status = alerts_get_current_alerts();
-    payload["alerts"]["cooling"] = (alerts_status & ALERT_TYPE_COOLING) != 0;
-    payload["alerts"]["lids"] = (alerts_status & ALERT_TYPE_LIDS) != 0;
-    payload["alerts"]["flame_sensor"] = (alerts_status & ALERT_TYPE_FLAME_SENSOR) != 0;
-
-    // Retrieve relays state
-    TAKE_MUTEX(grbl_last_report_mutex)
-    bool air_assist_enabled = (grbl_last_report.enabled_accessories & GRBL_ACCESSORY_FLAG_MIST_COOLANT) != 0;
-    RELEASE_MUTEX(grbl_last_report_mutex)
-    payload["relays"]["interlock"] = relays_is_active(RELAY_PIN_INTERLOCK);
-    payload["relays"]["alarm"] = relays_is_active(RELAY_PIN_ALARM);
-    payload["relays"]["lights"] = relays_is_active(RELAY_PIN_LIGHTS);
-    payload["relays"]["accessory"] = relays_is_active(RELAY_PIN_ACCESSORY);
-    payload["relays"]["air_assist"] = air_assist_enabled;
-
-    // Retrieve UART status
-    GrblSerialStatus serial_status = grbl_get_serial_status();
-    payload["uart"] = serial_status;
+    MachineStatus status;
+    machine_status_read(&status);
+    machine_status_write_headless(payload, status);
 
     headless_enqueue_doc(doc);
 }
@@ -303,73 +260,9 @@ bool headless_send_grbl_report() {
     doc["t"] = HEADLESS_MESSAGE_TYPE_GRBL_REPORT;
     JsonObject payload = doc.createNestedObject("p");
 
-    TAKE_MUTEX(grbl_last_report_mutex)
-
-    payload["state"] = grbl_last_report.state;
-    payload["alarm"] = grbl_last_report.alarm;
-
-    if (grbl_last_report.w_pos.is_set) {
-        payload["w_pos"]["x"] = grbl_last_report.w_pos.x;
-        payload["w_pos"]["y"] = grbl_last_report.w_pos.y;
-        payload["w_pos"]["z"] = grbl_last_report.w_pos.z;
-    } else {
-        payload["w_pos"] = nullptr;
-    }
-
-    if (grbl_last_report.m_pos.is_set) {
-        payload["m_pos"]["x"] = grbl_last_report.m_pos.x;
-        payload["m_pos"]["y"] = grbl_last_report.m_pos.y;
-        payload["m_pos"]["z"] = grbl_last_report.m_pos.z;
-    } else {
-        payload["m_pos"] = nullptr;
-    }
-
-    if (grbl_last_report.wco.is_set) {
-        payload["wco"]["x"] = grbl_last_report.wco.x;
-        payload["wco"]["y"] = grbl_last_report.wco.y;
-        payload["wco"]["z"] = grbl_last_report.wco.z;
-    } else {
-        payload["wco"] = nullptr;
-    }
-
-    if (grbl_last_report.buffer_state.is_set) {
-        payload["buffer"]["planned_buffer_available_blocks"] =
-            grbl_last_report.buffer_state.planned_buffer_available_blocks;
-        payload["buffer"]["rx_buffer_available_bytes"] = grbl_last_report.buffer_state.rx_buffer_available_bytes;
-    } else {
-        payload["buffer"] = nullptr;
-    }
-
-    if (grbl_last_report.feed_state.is_set) {
-        payload["feed"]["rate"] = grbl_last_report.feed_state.rate;
-        payload["feed"]["spindle_speed"] = grbl_last_report.feed_state.spindle_speed;
-    } else {
-        payload["feed"] = nullptr;
-    }
-
-    payload["line_number"] = grbl_last_report.line_number;
-
-    int active_pins = grbl_last_report.active_pins;
-    int enabled_accessories = grbl_last_report.enabled_accessories;
-    RELEASE_MUTEX(grbl_last_report_mutex)
-
-    payload["active_pins"]["x"] = (active_pins & GRBL_PIN_FLAG_X) != 0;
-    payload["active_pins"]["y"] = (active_pins & GRBL_PIN_FLAG_Y) != 0;
-    payload["active_pins"]["z"] = (active_pins & GRBL_PIN_FLAG_Z) != 0;
-    payload["active_pins"]["p"] = (active_pins & GRBL_PIN_FLAG_P) != 0;
-    payload["active_pins"]["d"] = (active_pins & GRBL_PIN_FLAG_D) != 0;
-    payload["active_pins"]["h"] = (active_pins & GRBL_PIN_FLAG_H) != 0;
-    payload["active_pins"]["r"] = (active_pins & GRBL_PIN_FLAG_R) != 0;
-    payload["active_pins"]["s"] = (active_pins & GRBL_PIN_FLAG_S) != 0;
-
-    payload["active_accessories"]["spindle_cw"] =
-        (enabled_accessories & GRBL_ACCESSORY_FLAG_SPINDLE_CW) != 0;
-    payload["active_accessories"]["spindle_ccw"] =
-        (enabled_accessories & GRBL_ACCESSORY_FLAG_SPINDLE_CCW) != 0;
-    payload["active_accessories"]["flood_coolant"] =
-        (enabled_accessories & GRBL_ACCESSORY_FLAG_FLOOD_COOLANT) != 0;
-    payload["active_accessories"]["mist_coolant"] =
-        (enabled_accessories & GRBL_ACCESSORY_FLAG_MIST_COOLANT) != 0;
+    GrblReport report;
+    grbl_report_read(&report);
+    grbl_report_write_headless(payload, report);
 
     return headless_enqueue_doc(doc);
 }

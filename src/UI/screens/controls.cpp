@@ -176,13 +176,17 @@ static void ui_controls_switch_handler(lv_event_t *e) {
 
     lv_obj_t *target = lv_event_get_target(e);
 
-    int32_t relay_pin = -1;
+    RelayId relay_id = RELAY_ID_INTERLOCK;
+    bool relay_selected = false;
     if (target == ui_controls_interlock_switch) {
-        relay_pin = RELAY_PIN_INTERLOCK;
+        relay_id = RELAY_ID_INTERLOCK;
+        relay_selected = true;
     } else if (target == ui_controls_lights_switch) {
-        relay_pin = RELAY_PIN_LIGHTS;
+        relay_id = RELAY_ID_LIGHTS;
+        relay_selected = true;
     } else if (target == ui_controls_accessory_switch) {
-        relay_pin = RELAY_PIN_ACCESSORY;
+        relay_id = RELAY_ID_ACCESSORY;
+        relay_selected = true;
     } else if (target == ui_controls_air_assist_switch) {
         GrblCommandCallbacks grbl_command_callbacks = GrblCommandCallbacks();
         grbl_command_callbacks.on_finished = []() -> void {
@@ -197,9 +201,9 @@ static void ui_controls_switch_handler(lv_event_t *e) {
             grbl_toggle_air_assist(lv_obj_has_state(target, LV_STATE_CHECKED), grbl_command_callbacks));
     }
 
-    if (relay_pin != -1) {
+    if (relay_selected) {
         RelaysCommand command = {
-            .pin = (RelayPin)relay_pin,
+            .id = relay_id,
             .state = lv_obj_has_state(target, LV_STATE_CHECKED) ? RELAY_STATE_ENABLED : RELAY_STATE_DISABLED,
         };
 
@@ -461,10 +465,10 @@ void ui_controls_update(bool initialize) {
 
     if (initialize || (delta_time > CONTROLS_STATE_UPDATE_INTERVAL)) {
         // Retrieve relays state from the queue object
-        const bool interlock_active = relays_is_active(RELAY_PIN_INTERLOCK);
-        const bool lights_active = relays_is_active(RELAY_PIN_LIGHTS);
-        const bool accessory_active = relays_is_active(RELAY_PIN_ACCESSORY);
-        const bool interlock_disabled = relays_is_disabled(RELAY_PIN_INTERLOCK);
+        const bool interlock_active = relays_is_active(RELAY_ID_INTERLOCK);
+        const bool lights_active = relays_is_active(RELAY_ID_LIGHTS);
+        const bool accessory_active = relays_is_active(RELAY_ID_ACCESSORY);
+        const bool interlock_disabled = relays_is_disabled(RELAY_ID_INTERLOCK);
 
         // Update switches to match the current state
         interlock_active ? lv_obj_add_state(ui_controls_interlock_switch, LV_STATE_CHECKED)

@@ -12,14 +12,8 @@
 #include "macros.h"
 #include "queues.h"
 #include "settings.h"
+#include "status_broker.h"
 #include "tasks.h"
-
-#if HAS_DISPLAY
-#include "UI/overlay.h"
-#include "UI/screens/status.h"
-#else
-#include "Headless/headless_serial.h"
-#endif
 
 static GrblSerialStatus grbl_serial_status = GRBL_SERIAL_STATUS_DISCONNECTED;
 static SemaphoreHandle_t grbl_serial_status_mutex = xSemaphoreCreateMutex();
@@ -269,10 +263,7 @@ static void grbl_tx_task(void *param) {
                 log_e("Could not write buffer to serial: %d", errno);
                 // Nothing was written, so no response will arrive. Do not hold the next command.
                 grbl_ack_force_idle();
-
-#if HAS_DISPLAY
-                ui_overlay_add_flash_message(FLASH_LEVEL_DANGER, "An error happened when trying to send Grbl message");
-#endif
+                status_notify_flash(STATUS_FLASH_DANGER, "An error happened when trying to send Grbl message");
                 grbl_tx_fail_command(&message);
                 if (!initialized) {
                     int dropped_messages = 1 + grbl_tx_drop_queued_commands();
@@ -304,10 +295,7 @@ static void grbl_tx_task(void *param) {
                     char flash_message[255];
                     snprintf(flash_message, ARRAY_SIZE(flash_message), "Grbl command timed-out: %s", message.buffer);
                     flash_message[strnlen(flash_message, ARRAY_SIZE(flash_message)) - 1] = '\0'; // Remove line-ending
-
-#if HAS_DISPLAY
-                    ui_overlay_add_flash_message(FLASH_LEVEL_WARNING, flash_message);
-#endif
+                    status_notify_flash(STATUS_FLASH_WARNING, flash_message);
                     // Notify sender that a timeout occurred
                     if (message.callbacks.on_failure != NULL) {
                         message.callbacks.on_failure();
@@ -407,11 +395,7 @@ void grbl_set_serial_status(GrblSerialStatus serial_status) {
     grbl_serial_status = serial_status;
     RELEASE_MUTEX(grbl_serial_status_mutex)
 
-#if HAS_DISPLAY
-    ui_status_notify_update(STATUS_UPDATE_UART);
-#else
-    headless_notify_update(HEADLESS_UPDATE_STATUS);
-#endif
+    status_notify(STATUS_NOTIFY_UART);
 }
 
 bool grbl_send_message(const char *message, GrblCommandCallbacks callbacks, bool send_to_front) {
@@ -443,12 +427,9 @@ bool grbl_send_message(
     size_t message_length = strlen(message);
     if (message_length > GRBL_MAX_LINE_LENGTH || strcspn(message, "\r\n") != message_length) {
         log_e("Grbl message must be a single line of at most %d characters: %s", GRBL_MAX_LINE_LENGTH, message);
-
-#if HAS_DISPLAY
-        ui_overlay_add_flash_message(
-            FLASH_LEVEL_WARNING,
+        status_notify_flash(
+            STATUS_FLASH_WARNING,
             "A Grbl message was ignored because it was too long or contained more than one line");
-#endif
         return false;
     }
 
@@ -468,13 +449,8 @@ bool grbl_send_message(
         if (xQueueSendToFront(grbl_tx_msg_queue, &command, 0) != pdTRUE) {
             log_w("TX queue seems to be full, a message was dropped");
             free(message_copy);
-
-#if HAS_DISPLAY
-            ui_overlay_add_flash_message(
-                FLASH_LEVEL_WARNING,
-                "A Grbl message was dropped because the TX queue seemed to be full");
-#endif
-
+            status_notify_flash(
+                STATUS_FLASH_WARNING, "A Grbl message was dropped because the TX queue seemed to be full");
             return false;
         }
     } else {
@@ -482,12 +458,8 @@ bool grbl_send_message(
         if (xQueueSendToBack(grbl_tx_msg_queue, &command, 0) != pdTRUE) {
             log_w("TX queue seems to be full, a message was dropped");
             free(message_copy);
-
-#if HAS_DISPLAY
-            ui_overlay_add_flash_message(
-                FLASH_LEVEL_WARNING,
-                "A Grbl message was dropped because the TX queue seemed to be full");
-#endif
+            status_notify_flash(
+                STATUS_FLASH_WARNING, "A Grbl message was dropped because the TX queue seemed to be full");
             return false;
         }
     }

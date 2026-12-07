@@ -4,7 +4,7 @@
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #if HAS_DISPLAY
-#include "LGFX/LGFX.h"
+#include "UI/display.h"
 #endif
 
 #include "macros.h"

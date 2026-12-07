@@ -9,12 +9,7 @@
 #include "macros.h"
 #include "mutex.h"
 #include "settings.h"
-
-#if HAS_DISPLAY
-#include "UI/screens/status.h"
-#else
-#include "Headless/headless_serial.h"
-#endif
+#include "status_broker.h"
 
 CoolingValues cooling_values;
 
@@ -150,13 +145,7 @@ void cooling_update_status(esp_adc_cal_characteristics_t *adc_chars) {
             cooling_values.output_flow > probes_settings.cooling_flow_max;
 
         alerts_toggle_alert(ALERT_TYPE_COOLING, enable_alert);
-
-#if HAS_DISPLAY
-        // Notify UI of new values
-        ui_status_notify_update(STATUS_UPDATE_PROBE_COOLING);
-#else
-        headless_notify_update(HEADLESS_UPDATE_STATUS);
-#endif
+        status_notify(STATUS_NOTIFY_COOLING);
     }
 
     RELEASE_MUTEX(cooling_current_status_mutex);

@@ -5,9 +5,6 @@
 #include <freertos/semphr.h>
 #include <math.h>
 #include <ArduinoJson.h>
-#if HAS_DISPLAY
-#include "LGFX/LGFX.h"
-#endif
 
 #include "K40/bed.h"
 
@@ -90,9 +87,5 @@ void settings_init();
 void settings_schedule_save(uint32_t settings_types);
 void settings_get_json(JsonDocument &doc);
 void settings_update_from_json(const JsonObject &doc);
-
-#if HAS_DISPLAY
-void settings_load_touchscreen_calibration_data(LGFX *tft);
-#endif
 
 #endif

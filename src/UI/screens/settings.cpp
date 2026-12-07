@@ -10,7 +10,6 @@
 #include "UI/screens/settings.h"
 #include "macros.h"
 #include "settings.h"
-#include "webserver.h"
 #include "wifi.h"
 
 lv_obj_t *ui_settings_screen;
@@ -99,23 +98,19 @@ static void ui_settings_load_bed_settings() {
 }
 
 static void ui_settings_save_bed_settings() {
-    // Acquire bed settings mutex
-    TAKE_MUTEX(bed_settings_mutex)
-
-    bed_settings.screw_lead_um =
+    StaticJsonDocument<384> doc;
+    JsonObject bed = doc.createNestedObject("bed");
+    bed["screw_lead_um"] =
         static_cast<uint32_t>(1000 * atof(lv_textarea_get_text(ui_settings_bed_screw_lead_value)));
-    bed_settings.microstep_multiplier =
+    bed["microstep_multiplier"] =
         static_cast<uint32_t>(atoi(lv_textarea_get_text(ui_settings_bed_microstep_multiplier_value)));
-    bed_settings.steps_per_revolution =
+    bed["steps_per_revolution"] =
         static_cast<uint32_t>(atoi(lv_textarea_get_text(ui_settings_bed_steps_per_revolution_value)));
-    bed_settings.moving_speed = static_cast<uint32_t>(atoi(lv_textarea_get_text(ui_settings_bed_moving_speed_value)));
-    bed_settings.homing_speed = static_cast<uint32_t>(atoi(lv_textarea_get_text(ui_settings_bed_homing_speed_value)));
-    bed_settings.backoff_distance_um =
+    bed["moving_speed"] = static_cast<uint32_t>(atoi(lv_textarea_get_text(ui_settings_bed_moving_speed_value)));
+    bed["homing_speed"] = static_cast<uint32_t>(atoi(lv_textarea_get_text(ui_settings_bed_homing_speed_value)));
+    bed["backoff_distance_um"] =
         static_cast<uint32_t>(1000 * atof(lv_textarea_get_text(ui_settings_bed_backoff_distance_value)));
-    settings_schedule_save(SETTINGS_TYPE_BED);
-
-    // Release bed settings mutex
-    RELEASE_MUTEX(bed_settings_mutex)
+    settings_update_from_json(doc.as<JsonObject>());
 }
 
 static void ui_settings_load_probes_settings() {
@@ -142,21 +137,17 @@ static void ui_settings_load_probes_settings() {
 }
 
 static void ui_settings_save_probes_settings() {
-    // Acquire probes settings mutex
-    TAKE_MUTEX(probes_settings_mutex)
-
-    probes_settings.cooling_flow_min =
+    StaticJsonDocument<256> doc;
+    JsonObject cooling = doc.createNestedObject("probes").createNestedObject("cooling");
+    cooling["flow"]["min"] =
         static_cast<float_t>(atof(lv_textarea_get_text(ui_settings_probes_cooling_flow_min_value)));
-    probes_settings.cooling_flow_max =
+    cooling["flow"]["max"] =
         static_cast<float_t>(atof(lv_textarea_get_text(ui_settings_probes_cooling_flow_max_value)));
-    probes_settings.cooling_temp_min =
+    cooling["temp"]["min"] =
         static_cast<float_t>(atof(lv_textarea_get_text(ui_settings_probes_cooling_temp_min_value)));
-    probes_settings.cooling_temp_max =
+    cooling["temp"]["max"] =
         static_cast<float_t>(atof(lv_textarea_get_text(ui_settings_probes_cooling_temp_max_value)));
-    settings_schedule_save(SETTINGS_TYPE_PROBES);
-
-    // Release bed settings mutex
-    RELEASE_MUTEX(probes_settings_mutex)
+    settings_update_from_json(doc.as<JsonObject>());
 }
 
 static void ui_settings_load_ota_settings() {
@@ -171,19 +162,11 @@ static void ui_settings_load_ota_settings() {
 }
 
 static void ui_settings_save_ota_settings() {
-    // Acquire OTA settings mutex
-    TAKE_MUTEX(ota_settings_mutex)
-
-    strlcpy(ota_settings.login, lv_textarea_get_text(ui_settings_ota_login_value), ARRAY_SIZE(ota_settings.login));
-    strlcpy(
-        ota_settings.password,
-        lv_textarea_get_text(ui_settings_ota_password_value),
-        ARRAY_SIZE(ota_settings.password));
-    settings_schedule_save(SETTINGS_TYPE_OTA);
-
-    // Release bed settings mutex
-    RELEASE_MUTEX(ota_settings_mutex)
-    webserver_apply_ota_credentials();
+    StaticJsonDocument<768> doc;
+    JsonObject ota = doc.createNestedObject("ota");
+    ota["login"] = lv_textarea_get_text(ui_settings_ota_login_value);
+    ota["password"] = lv_textarea_get_text(ui_settings_ota_password_value);
+    settings_update_from_json(doc.as<JsonObject>());
 }
 
 static void ui_settings_load_relays_settings() {
@@ -209,27 +192,25 @@ static void ui_settings_load_relays_settings() {
 }
 
 static void ui_settings_save_relays_settings() {
-    // Acquire relays settings mutex
-    TAKE_MUTEX(relays_settings_mutex)
-
     // clang-format off
-    relays_settings.alarm_behavior =
+    uint32_t alarm_behavior =
         (ALARM_ENABLE_WHEN_COOLING_ISSUE * (int) lv_obj_has_state(ui_settings_alarm_enable_when_cooling_issue_value, LV_STATE_CHECKED)) +
         (ALARM_ENABLE_WHEN_FLAME_SENSOR_TRIGGERED * (int) lv_obj_has_state(ui_settings_alarm_enable_when_flame_sensor_triggered_value, LV_STATE_CHECKED)) +
         (ALARM_ENABLE_WHEN_LID_OPENED * (int) lv_obj_has_state(ui_settings_alarm_enable_when_lid_opened_value, LV_STATE_CHECKED)) +
         (ALARM_ENABLE_WHEN_NOT_IDLING * (int) lv_obj_has_state(ui_settings_alarm_enable_when_not_idling_value, LV_STATE_CHECKED)) +
         (ALARM_ENABLE_WHEN_RUNNING * (int) lv_obj_has_state(ui_settings_alarm_enable_when_running_value, LV_STATE_CHECKED));
 
-    relays_settings.interlock_behavior =
+    uint32_t interlock_behavior =
         (INTERLOCK_DISABLE_WHEN_COOLING_ISSUE * (int) lv_obj_has_state(ui_settings_interlock_disable_when_cooling_issue_value, LV_STATE_CHECKED)) +
         (INTERLOCK_DISABLE_WHEN_FLAME_SENSOR_TRIGGERED * (int) lv_obj_has_state(ui_settings_interlock_disable_when_flame_sensor_triggered_value, LV_STATE_CHECKED)) +
         (INTERLOCK_DISABLE_WHEN_LID_OPENED * (int) lv_obj_has_state(ui_settings_interlock_disable_when_lid_opened_value, LV_STATE_CHECKED));
     // clang-format on
 
-    settings_schedule_save(SETTINGS_TYPE_RELAYS);
-
-    // Release GRBL settings mutex
-    RELEASE_MUTEX(relays_settings_mutex)
+    StaticJsonDocument<128> doc;
+    JsonObject relays = doc.createNestedObject("relays");
+    relays["alarm_behavior"] = alarm_behavior;
+    relays["interlock_behavior"] = interlock_behavior;
+    settings_update_from_json(doc.as<JsonObject>());
 }
 
 static void ui_settings_load_grbl_settings() {
@@ -253,18 +234,14 @@ static void ui_settings_load_grbl_settings() {
 }
 
 static void ui_settings_save_grbl_settings() {
-    // Acquire GRBL settings mutex
-    TAKE_MUTEX(grbl_settings_mutex)
-
-    grbl_settings.jog_speed = static_cast<float_t>(atof(lv_textarea_get_text(ui_settings_grbl_jog_speed_value)));
-    grbl_settings.default_timeout_ms =
+    StaticJsonDocument<192> doc;
+    JsonObject grbl = doc.createNestedObject("grbl");
+    grbl["jog_speed"] = static_cast<float_t>(atof(lv_textarea_get_text(ui_settings_grbl_jog_speed_value)));
+    grbl["default_timeout_ms"] =
         static_cast<uint32_t>(atof(lv_textarea_get_text(ui_settings_grbl_default_timeout_value)));
-    grbl_settings.homing_timeout_ms =
+    grbl["homing_timeout_ms"] =
         static_cast<uint32_t>(atof(lv_textarea_get_text(ui_settings_grbl_homing_timeout_value)));
-    settings_schedule_save(SETTINGS_TYPE_GRBL);
-
-    // Release GRBL settings mutex
-    RELEASE_MUTEX(grbl_settings_mutex)
+    settings_update_from_json(doc.as<JsonObject>());
 }
 
 static void ui_settings_wifi_buttons_handler(lv_event_t *e) {

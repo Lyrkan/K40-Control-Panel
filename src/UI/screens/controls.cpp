@@ -47,6 +47,14 @@ static void ui_controls_unlock_grbl_controls() {
     lv_obj_clear_state(ui_controls_air_assist_switch, LV_STATE_DISABLED);
 }
 
+// on_finished is only invoked for a command that was queued. A rejected send
+// would otherwise leave jog, home, and air assist disabled.
+static void ui_controls_release_grbl_controls_if_not_queued(bool queued) {
+    if (!queued) {
+        ui_controls_unlock_grbl_controls();
+    }
+}
+
 static void ui_controls_btnmatrix_handler(lv_event_t *e) {
     lv_event_code_t event_code = lv_event_get_code(e);
     if (event_code != LV_EVENT_VALUE_CHANGED) {
@@ -76,13 +84,15 @@ static void ui_controls_btnmatrix_handler(lv_event_t *e) {
                     ui_overlay_add_flash_message(FLASH_LEVEL_SUCCESS, "X axis homed");
                 };
                 ui_controls_lock_grbl_controls();
-                grbl_send_home_command(GRBL_AXIS_X, grbl_command_callbacks);
+                ui_controls_release_grbl_controls_if_not_queued(
+                    grbl_send_home_command(GRBL_AXIS_X, grbl_command_callbacks));
             } else if (event_target == ui_controls_laser_move_y_matrix) {
                 grbl_command_callbacks.on_success = []() -> void {
                     ui_overlay_add_flash_message(FLASH_LEVEL_SUCCESS, "Y axis homed");
                 };
                 ui_controls_lock_grbl_controls();
-                grbl_send_home_command(GRBL_AXIS_Y, grbl_command_callbacks);
+                ui_controls_release_grbl_controls_if_not_queued(
+                    grbl_send_home_command(GRBL_AXIS_Y, grbl_command_callbacks));
             }
         } else { // Relative move
             TAKE_MUTEX(grbl_settings_mutex);
@@ -109,7 +119,8 @@ static void ui_controls_btnmatrix_handler(lv_event_t *e) {
             };
 
             ui_controls_lock_grbl_controls();
-            grbl_send_move_command(move_command, grbl_command_callbacks);
+            ui_controls_release_grbl_controls_if_not_queued(
+                grbl_send_move_command(move_command, grbl_command_callbacks));
         }
     }
 }
@@ -141,7 +152,8 @@ static void ui_controls_button_handler(lv_event_t *e) {
         };
 
         ui_controls_lock_grbl_controls();
-        grbl_send_home_command(GRBL_AXIS_X | GRBL_AXIS_Y, grbl_command_callbacks);
+        ui_controls_release_grbl_controls_if_not_queued(
+            grbl_send_home_command(GRBL_AXIS_X | GRBL_AXIS_Y, grbl_command_callbacks));
     } else if (event_target == ui_controls_laser_disable_steppers_button) {
         grbl_command_callbacks.on_failure = []() -> void {
             ui_overlay_add_flash_message(FLASH_LEVEL_DANGER, "Could not disable steppers");
@@ -152,7 +164,7 @@ static void ui_controls_button_handler(lv_event_t *e) {
         };
 
         ui_controls_lock_grbl_controls();
-        grbl_send_message("$MD", grbl_command_callbacks);
+        ui_controls_release_grbl_controls_if_not_queued(grbl_send_message("$MD", grbl_command_callbacks));
     }
 }
 
@@ -181,7 +193,8 @@ static void ui_controls_switch_handler(lv_event_t *e) {
         };
 
         ui_controls_lock_grbl_controls();
-        grbl_toggle_air_assist(lv_obj_has_state(target, LV_STATE_CHECKED), grbl_command_callbacks);
+        ui_controls_release_grbl_controls_if_not_queued(
+            grbl_toggle_air_assist(lv_obj_has_state(target, LV_STATE_CHECKED), grbl_command_callbacks));
     }
 
     if (relay_pin != -1) {

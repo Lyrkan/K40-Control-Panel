@@ -9,6 +9,7 @@
 
 #include "macros.h"
 #include "settings.h"
+#include "webserver.h"
 #include "tasks.h"
 
 static const char PREFERENCES_NAMESPACE_BED[] = "bed-settings";
@@ -109,6 +110,8 @@ static void settings_save_task_func(void *params) {
             preferences.putUInt(PREFERENCES_KEY_BED_HOMING_SPEED, bed_settings.homing_speed);
             if (bed_settings.origin.is_set) {
                 preferences.putInt(PREFERENCES_KEY_BED_ORIGIN, bed_settings.origin.position_nm);
+            } else {
+                preferences.remove(PREFERENCES_KEY_BED_ORIGIN);
             }
             preferences.putUInt(PREFERENCES_KEY_BED_BACKOFF_DISTANCE_UM, bed_settings.backoff_distance_um);
             preferences.end();
@@ -390,6 +393,7 @@ void settings_get_json(JsonDocument& doc) {
 
 void settings_update_from_json(const JsonObject& doc) {
     uint32_t updated_settings_types = 0;
+    bool ota_credentials_changed = false;
 
     // Bed settings
     if (doc.containsKey("bed")) {
@@ -405,15 +409,23 @@ void settings_update_from_json(const JsonObject& doc) {
         if (bed.containsKey("homing_speed")) bed_settings.homing_speed = bed["homing_speed"].as<uint32_t>(), bed_updated = true;
         if (bed.containsKey("backoff_distance_um")) bed_settings.backoff_distance_um = bed["backoff_distance_um"].as<uint32_t>(), bed_updated = true;
 
+        bool origin_updated = false;
+        BedPosition applied_origin = bed_settings.origin;
         if (bed.containsKey("origin")) {
             JsonObject origin = bed["origin"];
             if (origin.containsKey("is_set")) bed_settings.origin.is_set = origin["is_set"].as<bool>();
             if (origin.containsKey("position_nm")) bed_settings.origin.position_nm = origin["position_nm"].as<int32_t>();
+            applied_origin = bed_settings.origin;
+            origin_updated = true;
             bed_updated = true;
         }
 
         if (bed_updated) updated_settings_types |= SETTINGS_TYPE_BED;
         RELEASE_MUTEX(bed_settings_mutex)
+
+        if (origin_updated) {
+            bed_apply_origin(applied_origin);
+        }
     }
 
     // Probes settings
@@ -447,15 +459,28 @@ void settings_update_from_json(const JsonObject& doc) {
         bool ota_updated = false;
 
         if (ota.containsKey("login")) {
-            strlcpy(ota_settings.login, ota["login"].as<const char*>(), ARRAY_SIZE(ota_settings.login));
-            ota_updated = true;
+            const char *login = ota["login"].as<const char *>();
+            if (login == nullptr) {
+                log_e("OTA login must be a string");
+            } else {
+                strlcpy(ota_settings.login, login, ARRAY_SIZE(ota_settings.login));
+                ota_updated = true;
+            }
         }
         if (ota.containsKey("password")) {
-            strlcpy(ota_settings.password, ota["password"].as<const char*>(), ARRAY_SIZE(ota_settings.password));
-            ota_updated = true;
+            const char *password = ota["password"].as<const char *>();
+            if (password == nullptr) {
+                log_e("OTA password must be a string");
+            } else {
+                strlcpy(ota_settings.password, password, ARRAY_SIZE(ota_settings.password));
+                ota_updated = true;
+            }
         }
 
-        if (ota_updated) updated_settings_types |= SETTINGS_TYPE_OTA;
+        if (ota_updated) {
+            updated_settings_types |= SETTINGS_TYPE_OTA;
+            ota_credentials_changed = true;
+        }
         RELEASE_MUTEX(ota_settings_mutex)
     }
 
@@ -489,5 +514,9 @@ void settings_update_from_json(const JsonObject& doc) {
     // If any settings were updated, schedule a save
     if (updated_settings_types != 0) {
         settings_schedule_save(updated_settings_types);
+    }
+
+    if (ota_credentials_changed) {
+        webserver_apply_ota_credentials();
     }
 }

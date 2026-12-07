@@ -17,9 +17,11 @@ static volatile BedStatus bed_current_status = {
     .origin = {.is_set = false, .position_nm = 0}};
 
 void IRAM_ATTR bed_step_interrupt() {
+    portENTER_CRITICAL_ISR(&bed_mux);
     if ((bed_current_direction == BED_DIR_UNKNOWN) || (bed_step_interrupt_remaining_steps == 0) ||
         ((digitalRead(PIN_BED_LIMIT) == BED_LIMIT_PIN_ACTIVATION_STATE) && bed_current_direction != BED_DIR_UP)) {
         bed_step_interrupt_remaining_steps = 0;
+        portEXIT_CRITICAL_ISR(&bed_mux);
         return;
     }
 
@@ -27,8 +29,6 @@ void IRAM_ATTR bed_step_interrupt() {
     digitalWrite(PIN_BED_STEP, HIGH);
     digitalWrite(PIN_BED_STEP, LOW);
     bed_step_interrupt_remaining_steps--;
-
-    portENTER_CRITICAL_ISR(&bed_mux);
     bed_current_status.current.position_nm += bed_isr_step_delta_nm;
     portEXIT_CRITICAL_ISR(&bed_mux);
 }
@@ -52,18 +52,29 @@ static void bed_run_steps(uint32_t steps, BedDirection direction, uint32_t steps
         return;
     }
 
-    // Cache motion parameter for ISR use
-    bed_isr_step_delta_nm =
+    // Disable the alarm, then disarm. A latched interrupt can still run after
+    // timerAlarmDisable; with no direction and no remaining steps it returns
+    // without pulsing. The direction pin is updated before the new move is
+    // published, so that interrupt cannot step on the previous pin level.
+    timerAlarmDisable(bed_step_interrupt_timer);
+    int32_t step_delta_nm =
         (1000 * direction * (int32_t)bed_settings.screw_lead_um) / (int32_t)step_divisor;
+    portENTER_CRITICAL(&bed_mux);
+    bed_step_interrupt_remaining_steps = 0;
+    bed_current_direction = BED_DIR_UNKNOWN;
+    portEXIT_CRITICAL(&bed_mux);
 
-    // Update direction
-    bed_current_direction = direction;
     digitalWrite(PIN_BED_DIR, direction > 0 ? HIGH : LOW);
 
-    // Enable the stepper timer interrupt
     unsigned long interval_between_steps_micros = 1000000 / steps_per_second;
-    bed_step_interrupt_remaining_steps = steps;
     timerAlarmWrite(bed_step_interrupt_timer, interval_between_steps_micros, true);
+
+    portENTER_CRITICAL(&bed_mux);
+    bed_isr_step_delta_nm = step_delta_nm;
+    bed_current_direction = direction;
+    bed_step_interrupt_remaining_steps = steps;
+    portEXIT_CRITICAL(&bed_mux);
+
     timerAlarmEnable(bed_step_interrupt_timer);
 }
 
@@ -71,7 +82,9 @@ static void bed_stop() {
     // Do not stop the timer here, or state will not be updated.
     // The interrupt will be called one last time before
     // the state is set to idle by the bed_run function.
+    portENTER_CRITICAL(&bed_mux);
     bed_step_interrupt_remaining_steps = 0;
+    portEXIT_CRITICAL(&bed_mux);
 }
 
 static void bed_home() {
@@ -189,6 +202,14 @@ static void bed_run() {
         last_update_time = current_time;
         bed_update_status_queue();
     }
+}
+
+void bed_apply_origin(BedPosition origin) {
+    portENTER_CRITICAL(&bed_mux);
+    bed_current_status.origin.is_set = origin.is_set;
+    bed_current_status.origin.position_nm = origin.position_nm;
+    portEXIT_CRITICAL(&bed_mux);
+    bed_update_status_queue();
 }
 
 void bed_init() {

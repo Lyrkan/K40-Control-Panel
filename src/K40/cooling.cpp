@@ -46,6 +46,9 @@ static float_t cooling_seinhart_hart_temperature(float_t thermistor_value) {
 void cooling_update_status(esp_adc_cal_characteristics_t *adc_chars) {
     TAKE_MUTEX(cooling_current_status_mutex);
     bool cooling_values_updated = false;
+    // Zero-initialized temperatures are not a measurement. Flow can be published
+    // before the thermistor buffer fills, and must not be compared against them.
+    static bool cooling_temperatures_valid = false;
 
     /* Update cooling temperature */
     static unsigned long cooling_temp_last_update = 0;
@@ -101,6 +104,7 @@ void cooling_update_status(esp_adc_cal_characteristics_t *adc_chars) {
             // Seinhart-Hart equation
             cooling_values.input_temperature = cooling_seinhart_hart_temperature(average_input_thermistor_value);
             cooling_values.output_temperature = cooling_seinhart_hart_temperature(average_output_thermistor_value);
+            cooling_temperatures_valid = true;
             cooling_values_updated = true;
         }
 
@@ -133,15 +137,17 @@ void cooling_update_status(esp_adc_cal_characteristics_t *adc_chars) {
     // Send update to the queue
     if (cooling_values_updated) {
         // Change alert state
-        bool enable_alert =
+        bool temperature_out_of_range =
+            cooling_temperatures_valid &&
             (cooling_values.input_temperature < probes_settings.cooling_temp_min ||
              cooling_values.input_temperature > probes_settings.cooling_temp_max ||
-             cooling_values.input_flow < probes_settings.cooling_flow_min ||
-             cooling_values.input_flow > probes_settings.cooling_flow_max ||
              cooling_values.output_temperature < probes_settings.cooling_temp_min ||
-             cooling_values.output_temperature > probes_settings.cooling_temp_max ||
-             cooling_values.output_flow < probes_settings.cooling_flow_min ||
-             cooling_values.output_flow > probes_settings.cooling_flow_max);
+             cooling_values.output_temperature > probes_settings.cooling_temp_max);
+        bool enable_alert =
+            temperature_out_of_range || cooling_values.input_flow < probes_settings.cooling_flow_min ||
+            cooling_values.input_flow > probes_settings.cooling_flow_max ||
+            cooling_values.output_flow < probes_settings.cooling_flow_min ||
+            cooling_values.output_flow > probes_settings.cooling_flow_max;
 
         alerts_toggle_alert(ALERT_TYPE_COOLING, enable_alert);
 

@@ -10,6 +10,7 @@
 #include "UI/screens/settings.h"
 #include "macros.h"
 #include "settings.h"
+#include "webserver.h"
 #include "wifi.h"
 
 lv_obj_t *ui_settings_screen;
@@ -110,7 +111,7 @@ static void ui_settings_save_bed_settings() {
     bed_settings.moving_speed = static_cast<uint32_t>(atoi(lv_textarea_get_text(ui_settings_bed_moving_speed_value)));
     bed_settings.homing_speed = static_cast<uint32_t>(atoi(lv_textarea_get_text(ui_settings_bed_homing_speed_value)));
     bed_settings.backoff_distance_um =
-        static_cast<uint32_t>(1000 * atoi(lv_textarea_get_text(ui_settings_bed_backoff_distance_value)));
+        static_cast<uint32_t>(1000 * atof(lv_textarea_get_text(ui_settings_bed_backoff_distance_value)));
     settings_schedule_save(SETTINGS_TYPE_BED);
 
     // Release bed settings mutex
@@ -182,6 +183,7 @@ static void ui_settings_save_ota_settings() {
 
     // Release bed settings mutex
     RELEASE_MUTEX(ota_settings_mutex)
+    webserver_apply_ota_credentials();
 }
 
 static void ui_settings_load_relays_settings() {

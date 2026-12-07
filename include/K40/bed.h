@@ -55,5 +55,8 @@ typedef struct {
 
 void bed_init();
 BedState bed_update();
+// Publish a settings-provided origin to the motion task. Motion reads
+// bed_current_status.origin, which is otherwise copied only at startup.
+void bed_apply_origin(BedPosition origin);
 
 #endif

@@ -11,7 +11,9 @@
 #define HEADLESS_UART_BAUD_RATE 115200
 #define HEADLESS_UART_RX_BUFFER_SIZE 2048
 #define HEADLESS_UART_TX_BUFFER_SIZE 0
-#define HEADLESS_MAX_LINE_LENGTH 1024
+#define HEADLESS_MAX_LINE_LENGTH 1536
+#define HEADLESS_RX_JSON_CAPACITY 3072
+#define HEADLESS_SETTINGS_JSON_CAPACITY 2048
 #define HEADLESS_TX_QUEUE_SIZE 10
 #define HEADLESS_FORCED_UPDATE_INTERVAL_MS 500
 #define HEADLESS_UPDATE_CHECK_INTERVAL_MS 50
@@ -35,6 +37,7 @@ typedef enum {
 } HeadlessSerialUpdateType;
 
 void headless_serial_init();
+void headless_tx_wake();
 void headless_notify_update(uint8_t update_types);
 bool headless_send_message(HeadlessMessageType type, const JsonDocument &payload);
 bool headless_send_grbl_message(const char *message);

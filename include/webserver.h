@@ -7,5 +7,6 @@
 extern SemaphoreHandle_t webserver_screenshot_mutex;
 
 void webserver_init();
+void webserver_apply_ota_credentials();
 
 #endif

@@ -1,12 +1,10 @@
 #include <Arduino.h>
 #include <string.h>
-#include <freertos/FreeRTOS.h>
 
 #include "Grbl/grbl_parser.h"
 #include "Grbl/grbl_report.h"
 #include "Grbl/grbl_serial.h"
 #include "Grbl/grbl_state.h"
-#include "tasks.h"
 
 #if HAS_DISPLAY
 #include "UI/overlay.h"
@@ -45,15 +43,7 @@ static bool grbl_remove_prefix_suffix(char **input, const char *prefix, const ch
 
 static void grbl_process_ack() {
     log_d("Ack received");
-
-    // Notify the TX task that its previous message has been acknowledged
-    if (grbl_tx_task_handle != NULL) {
-        xTaskNotifyIndexed(
-            grbl_tx_task_handle,
-            GRBL_TASK_NOTIFY_ACK_INDEX,
-            GRBL_TASK_NOTIFY_ACK_SUCCESS,
-            eSetValueWithOverwrite);
-    }
+    grbl_ack_rx_result(false);
 }
 
 static void grbl_process_error(const char *error_code) {
@@ -66,14 +56,7 @@ static void grbl_process_error(const char *error_code) {
     ui_overlay_add_flash_message(FLASH_LEVEL_DANGER, error_description);
 #endif
 
-    // Notify the TX task that its previous message has been acknowledged
-    if (grbl_tx_task_handle != NULL) {
-        xTaskNotifyIndexed(
-            grbl_tx_task_handle,
-            GRBL_TASK_NOTIFY_ACK_INDEX,
-            GRBL_TASK_NOTIFY_ACK_ERROR,
-            eSetValueWithOverwrite);
-    }
+    grbl_ack_rx_result(true);
 }
 
 static void grbl_process_alarm(const char *alarm_code) {
@@ -87,6 +70,9 @@ static void grbl_process_alarm(const char *alarm_code) {
 #endif
 
     grbl_update_last_alarm((GrblAlarm)alarm_code_i);
+    // FluidNC still sends "ok" after a failed homing cycle. That ok belongs to
+    // this command, and it is not a success.
+    grbl_ack_rx_alarm();
 }
 
 static void grbl_process_settings(const char *settings_body) { log_d("Setting value: %s", settings_body); }
@@ -124,6 +110,7 @@ static void grbl_process_report(char *report_body) {
     log_d("Report received: %s", report_body);
 
     GrblReport report;
+    report.active_pins = 0;
     char *report_token_saveptr;
     for (char *report_token = strtok_r(report_body, "|", &report_token_saveptr); report_token != NULL;
          report_token = strtok_r(NULL, "|", &report_token_saveptr)) {
@@ -280,6 +267,7 @@ static void grbl_process_welcome(const char *welcome_line) {
 #endif
 
     log_d("Welcome message: %s", welcome_line);
+    grbl_ack_rx_stream_reset();
     grbl_send_init_commands();
 }
 

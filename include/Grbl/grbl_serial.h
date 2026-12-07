@@ -25,6 +25,7 @@
 #define GRBL_TASK_NOTIFY_ACK_INDEX 0
 #define GRBL_TASK_NOTIFY_ACK_SUCCESS 0
 #define GRBL_TASK_NOTIFY_ACK_ERROR 1
+#define GRBL_TASK_NOTIFY_ACK_STREAM_RESET 2
 
 typedef enum {
     PIN_GRBL_TX = 5,
@@ -86,5 +87,9 @@ bool grbl_send_init_commands();
 bool grbl_send_home_command(uint8_t axis_flags, GrblCommandCallbacks callbacks = GrblCommandCallbacks());
 bool grbl_send_move_command(GrblMoveCommand command, GrblCommandCallbacks callbacks = GrblCommandCallbacks());
 bool grbl_toggle_air_assist(bool enable, GrblCommandCallbacks callbacks = GrblCommandCallbacks());
+
+void grbl_ack_rx_result(bool is_error);
+void grbl_ack_rx_alarm();
+void grbl_ack_rx_stream_reset();
 
 #endif

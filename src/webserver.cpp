@@ -1,3 +1,4 @@
+#include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <Arduino.h>
@@ -24,6 +25,8 @@
 #include "settings.h"
 #include "tasks.h"
 #include "webserver.h"
+
+#include "esp_system.h"
 
 #if HAS_DISPLAY
 #include <lvgl.h>
@@ -349,6 +352,42 @@ static void handleScreenshotRequest(AsyncWebServerRequest *request) {
 
 static void handleNotFoundRequest(AsyncWebServerRequest *request) { request->send(404, "text/plain", "Not Found"); }
 
+static std::atomic<bool> ota_credentials_dirty(false);
+
+// Must only run before server.begin() or on the AsyncTCP task, because
+// ElegantOTA's auth Strings are read without locking by its async handlers.
+static void webserver_apply_ota_credentials_now() {
+    char login[sizeof(ota_settings.login)];
+    char password[sizeof(ota_settings.password)];
+
+    TAKE_MUTEX(ota_settings_mutex)
+    strlcpy(login, ota_settings.login, sizeof(login));
+    strlcpy(password, ota_settings.password, sizeof(password));
+    RELEASE_MUTEX(ota_settings_mutex)
+
+    if (login[0] != '\0' && password[0] != '\0') {
+        ElegantOTA.setAuth(login, password);
+        return;
+    }
+
+    char lock_password[33];
+    for (size_t i = 0; i < sizeof(lock_password) - 1; i++) {
+        lock_password[i] = "0123456789abcdef"[esp_random() & 0x0f];
+    }
+    lock_password[sizeof(lock_password) - 1] = '\0';
+    // Empty credentials make ElegantOTA disable auth. Keep the routes up, but behind an unknown password.
+    ElegantOTA.setAuth("ota-locked", lock_password);
+    log_i("OTA requires a login and a password");
+}
+
+static void webserver_sync_ota_credentials() {
+    if (ota_credentials_dirty.exchange(false, std::memory_order_acq_rel)) {
+        webserver_apply_ota_credentials_now();
+    }
+}
+
+void webserver_apply_ota_credentials() { ota_credentials_dirty.store(true, std::memory_order_release); }
+
 void webserver_init() {
     // APIs
     server.on("/api/info", HTTP_GET, handleApiInfoRequest);
@@ -361,10 +400,16 @@ void webserver_init() {
     // 404
     server.onNotFound(handleNotFoundRequest);
 
-    /* Initialize ElegantOTA */
-    TAKE_MUTEX(ota_settings_mutex)
-    ElegantOTA.begin(&server, ota_settings.login, ota_settings.password);
-    RELEASE_MUTEX(ota_settings_mutex)
+    // Sync runtime OTA credential updates on the AsyncTCP task before ElegantOTA routes match
+    server.on("/", HTTP_ANY, [](AsyncWebServerRequest *) {}).setFilter([](AsyncWebServerRequest *) {
+        webserver_sync_ota_credentials();
+        return false;
+    });
+
+    /* Initialize ElegantOTA. Auth is applied before the server starts listening. */
+    ElegantOTA.begin(&server);
+    ota_credentials_dirty.store(false, std::memory_order_release);
+    webserver_apply_ota_credentials_now();
 
     // Start server
     server.begin();
